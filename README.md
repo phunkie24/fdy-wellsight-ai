@@ -320,6 +320,6 @@ This project is licensed under the MIT License - see [LICENSE](LICENSE) file.
 
 **⚠️ Note:** This is a production-ready system. For demo/hackathon purposes, use the included sensor simulator.
 
-**🎥 Demo Video:** [YouTube Link](https://youtube.com/watch?v=demo)
+**🎥 Demo Video:** [YouTube Link](https://youtu.be/OcZ8ET-1Kt0?si=jeaFT0_SUbZY24fc)
 
 **#LiquidMetalAI #VultrCloud #PredictiveMaintenance**
