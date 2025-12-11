@@ -1,0 +1,313 @@
+# raindrop.yml - Complete WellSight AI Infrastructure
+# Alternative storage: MinIO (self-hosted) or Backblaze B2 (cloud)
+
+project:
+  name: wellsight-ai
+  version: 1.0.0
+  domain: wellsight.ai
+  description: "AI-powered predictive maintenance for oil wells"
+
+# === SERVICES (API Endpoints) ===
+services:
+  - name: APIService
+    path: src/services/api.py
+    class: APIService
+    routes:
+      - path: /api/v1/*
+        methods: [GET, POST, PUT, DELETE, PATCH]
+    public_url: https://api.wellsight.ai
+    rate_limit: 
+      requests: 1000
+      period: 60s
+    auth:
+      type: jwt
+      secret_key: ${JWT_SECRET_KEY}
+      algorithm: HS256
+      expiry: 24h
+    cors:
+      enabled: true
+      origins: ["https://wellsight.ai", "https://dashboard.wellsight.ai"]
+    health_check:
+      path: /health
+      interval: 30s
+    scaling:
+      min_instances: 2
+      max_instances: 20
+      target_cpu: 70
+
+  - name: AlertService
+    path: src/services/alerts.py
+    class: AlertService
+    routes:
+      - path: /api/v1/alerts/*
+    public_url: https://api.wellsight.ai
+
+  - name: AnalyticsService
+    path: src/services/analytics.py
+    class: AnalyticsService
+    routes:
+      - path: /api/v1/analytics/*
+    public_url: https://api.wellsight.ai
+
+# === ACTORS (Stateful Components) ===
+actors:
+  - name: WellActor
+    path: src/actors/well_actor.py
+    class: WellActor
+    instances: dynamic
+    persistence:
+      type: smartmemory
+      snapshot_interval: 60s
+    scaling:
+      strategy: per_entity
+      min: 10
+      max: 1000
+
+  - name: PredictionActor
+    path: src/actors/prediction_actor.py
+    class: PredictionActor
+    instances: 5
+    scaling:
+      min: 5
+      max: 50
+      metric: queue_depth
+
+  - name: WorkOrderActor
+    path: src/actors/workorder_actor.py
+    class: WorkOrderActor
+    instances: dynamic
+    persistence:
+      type: sql
+
+# === OBSERVERS (Event Processing) ===
+observers:
+  - name: SensorObserver
+    path: src/observers/sensor_observer.py
+    class: SensorObserver
+    triggers:
+      - type: mqtt
+        url: mqtt://sensor-broker.wellsight.ai:1883
+        topics: ["wells/+/sensors"]
+    concurrency: 100
+    batch_size: 10
+
+  - name: AnomalyObserver
+    path: src/observers/anomaly_observer.py
+    class: AnomalyObserver
+    triggers:
+      - type: queue
+        name: anomalies
+    concurrency: 50
+
+  - name: FailureObserver
+    path: src/observers/failure_observer.py
+    class: FailureObserver
+    triggers:
+      - type: queue
+        name: predictions
+    concurrency: 20
+
+# === TASKS (Scheduled Jobs) ===
+tasks:
+  - name: ModelRetrainingTask
+    path: src/tasks/retrain_models.py
+    class: ModelRetrainingTask
+    schedule: "0 2 * * 0"
+    timeout: 6h
+    resources:
+      gpu: true
+
+  - name: DataAggregationTask
+    path: src/tasks/aggregate_data.py
+    class: DataAggregationTask
+    schedule: "0 * * * *"
+    timeout: 30m
+
+  - name: ReportGenerationTask
+    path: src/tasks/generate_reports.py
+    class: ReportGenerationTask
+    schedule: "0 6 * * 1"
+    timeout: 1h
+
+# === DATABASES ===
+databases:
+  sql:
+    - name: wellsight-db
+      engine: postgresql
+      version: "15"
+      schema: schema/wellsight.sql
+      host: ${DB_HOST}
+      port: 5432
+      database: wellsight
+      user: ${DB_USER}
+      password: ${DB_PASSWORD}
+      pool_size: 20
+      replicas: 3
+      backups:
+        frequency: hourly
+        retention: 30d
+
+  vector:
+    - name: pattern-db
+      engine: qdrant
+      host: ${QDRANT_HOST}
+      port: 6333
+      api_key: ${QDRANT_API_KEY}
+      dimensions: 768
+      metric: cosine
+      collections:
+        - sensor_patterns
+        - failure_signatures
+
+  kv:
+    - name: config-store
+      engine: redis
+      host: ${REDIS_HOST}
+      port: 6379
+      password: ${REDIS_PASSWORD}
+      db: 0
+      persistence: true
+
+    - name: cache-store
+      engine: redis
+      host: ${REDIS_HOST}
+      db: 1
+      persistence: false
+      max_memory: 8GB
+
+# === STORAGE (MinIO - S3 Compatible, Self-Hosted) ===
+buckets:
+  - name: sensor-logs
+    type: smart
+    provider: minio  # or backblaze-b2
+    endpoint: ${MINIO_ENDPOINT}  # e.g., https://minio.wellsight.ai
+    access_key: ${MINIO_ACCESS_KEY}
+    secret_key: ${MINIO_SECRET_KEY}
+    bucket_name: wellsight-sensor-logs
+    region: us-east-1
+    retention: 2y
+    versioning: true
+
+  - name: reports
+    type: smart
+    provider: minio
+    endpoint: ${MINIO_ENDPOINT}
+    access_key: ${MINIO_ACCESS_KEY}
+    secret_key: ${MINIO_SECRET_KEY}
+    bucket_name: wellsight-reports
+    retention: 5y
+
+  - name: model-artifacts
+    type: standard
+    provider: minio
+    endpoint: ${MINIO_ENDPOINT}
+    access_key: ${MINIO_ACCESS_KEY}
+    secret_key: ${MINIO_SECRET_KEY}
+    bucket_name: wellsight-models
+    retention: permanent
+
+# === QUEUES ===
+queues:
+  - name: alerts
+    type: priority
+    backend: rabbitmq
+    host: ${RABBITMQ_HOST}
+    retention: 7d
+
+  - name: sensor_data
+    type: fifo
+    backend: rabbitmq
+    batch_size: 1000
+
+  - name: prediction_requests
+    type: standard
+    backend: rabbitmq
+    max_retries: 3
+
+  - name: anomalies
+    type: standard
+    backend: rabbitmq
+    retention: 7d
+
+# === AI MODELS ===
+ai_models:
+  - name: anomaly-detector
+    path: src/ai/anomaly_detector.py
+    class: AnomalyDetector
+    runtime: pytorch
+    accelerator: gpu
+    scaling:
+      min_instances: 2
+      max_instances: 10
+
+  - name: failure-predictor
+    path: src/ai/failure_predictor.py
+    class: FailurePredictor
+    runtime: pytorch
+    accelerator: gpu
+
+  - name: root-cause-analyzer
+    path: src/ai/root_cause_analyzer.py
+    class: RootCauseAnalyzer
+    runtime: transformers
+    model: claude-sonnet-4
+    api_key: ${ANTHROPIC_API_KEY}
+
+# === SMARTMEMORY ===
+smartmemory:
+  - agent_id: wellsite-assistant
+    context_window: 10000
+    persistence: permanent
+
+  - agent_id: prediction-coordinator
+    context_window: 5000
+    persistence: session
+
+# === DOMAINS ===
+domains:
+  - domain: wellsight.ai
+    ssl:
+      enabled: true
+      certificate: auto
+    services:
+      api.wellsight.ai: APIService
+
+# === VULTR INTEGRATION ===
+vultr:
+  api_key: ${VULTR_API_KEY}
+  
+  gpu_instances:
+    - name: model-training
+      plan: vc2-24c-96gb-h100
+      region: ewr
+      auto_shutdown: true
+
+  managed_databases:
+    - name: influxdb-timeseries
+      type: influxdb
+      plan: vultr-influx-4c-16gb
+      region: ewr
+
+# === MONITORING ===
+monitoring:
+  enabled: true
+  provider: prometheus
+  metrics:
+    - prediction_latency_ms
+    - alert_response_time_seconds
+    - model_accuracy
+    - queue_depth
+  logging:
+    level: INFO
+    format: json
+
+# === SECURITY ===
+security:
+  authentication:
+    provider: jwt
+    secret_key: ${JWT_SECRET_KEY}
+  authorization:
+    roles: [admin, engineer, viewer]
+  encryption:
+    at_rest: true
+    in_transit: true
