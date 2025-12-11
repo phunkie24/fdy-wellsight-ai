@@ -307,11 +307,7 @@ This project is licensed under the MIT License - see [LICENSE](LICENSE) file.
 - **Claude Code:** AI-assisted development
 
 ## 📧 Contact
-
-- **Website:** https://wellsight.ai
-- **Email:** engineering@wellsight.ai
-- **Demo:** https://demo.wellsight.ai
-- **GitHub:** https://github.com/your-org/wellsight-ai
+- **GitHub:** https://github.com/phunkie24/wellsight-ai
 
 ## 🙏 Acknowledgments
 
